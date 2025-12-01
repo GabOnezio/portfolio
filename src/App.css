@@ -1,0 +1,389 @@
+* {
+    box-sizing: border-box;
+}
+
+#root {
+    width: 100%;
+    min-height: 100vh;
+}
+
+.app {
+    position: relative;
+    min-height: 100vh;
+    padding: 0;
+    color: #e2e8f0;
+    background: linear-gradient(180deg, #020202 0%, #050505 45%, #0f0f13 100%);
+    overflow: hidden;
+}
+
+.app-grid {
+    position: absolute;
+    inset: 0;
+    pointer-events: none;
+    overflow: hidden;
+}
+
+.grid-canvas {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    display: block;
+    pointer-events: none;
+}
+
+.hero {
+    position: relative;
+    z-index: 3;
+    width: 100%;
+    top: -0.01%;
+    min-height: 100vh;
+    display: flex;
+    align-items: flex-end;  
+    justify-content: flex-end;
+    padding: clamp(1.5rem, 5vw, 4rem);
+    pointer-events: auto;
+}
+
+.hero-standalone {
+    isolation: isolate;
+    position: relative;
+}
+
+.hero-visual {
+    width: min(90vw, 520px);
+    pointer-events: auto;
+    position: relative;
+}
+
+.hero-sticker-wrapper {
+    position: relative;
+    display: inline-block;
+    width: 100%;
+    animation: heroFloat 12s ease-in-out infinite;
+    transform-origin: center bottom;
+}
+
+.hero-santa-hat {
+    position: absolute;
+    width: 46%;
+    top: 8.5%;
+    left: 44%;
+    transform: translate(-32%, 12%) rotate(-9deg);
+    transform-origin: 50% 50%;
+    animation: heroFloat 12s ease-in-out infinite;
+    pointer-events: none;
+    filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.5));
+}
+
+.hero-hologram {
+    position: absolute;
+
+    top: clamp(4.5rem, 14vh, 11rem);
+
+    right: clamp(2.5rem, 8vw, 6rem);
+
+    width: min(16vw, 140px);
+    pointer-events: auto;
+
+    transform: translate3d(-12%, 0, 0);
+
+    display: grid;
+
+    place-items: center;
+
+    aspect-ratio: 1;
+    z-index: 2;
+}
+
+.hero-hologram::before {
+    content: none;
+}
+
+.hero-hologram .sticker-canvas {
+    position: relative;
+
+    width: 230%;
+
+    height: 100%;
+
+    border-radius: 0;
+
+    overflow: visible;
+
+    background: none;
+
+    box-shadow: none;
+
+    filter: drop-shadow(0 0 0 rgba(255, 255, 255, 0));
+    transition:
+        filter 220ms ease,
+        transform 220ms ease;
+}
+
+.hero-hologram .sticker-shell:hover .sticker-canvas {
+    filter: drop-shadow(0 0 16px rgba(253, 5, 5, 0.536))
+        drop-shadow(0 0 38px rgba(0, 0, 0, 0.5))
+        drop-shadow(0 0 66px rgba(0, 0, 0, 0.35));
+    transform: scale(1.025);
+}
+
+.hero-sticker {
+    display: block;
+    width: 100%;
+    top: 12%;
+    height: auto;
+    object-fit: contain;
+    filter: drop-shadow(0 8px 26px rgba(0, 0, 0, 0.9));
+}
+
+@keyframes heroFloat {
+    0% {
+        transform: translate3d(0, 0, 0) scale(0.98);
+    }
+
+    50% {
+        transform: translate3d(-6px, -8px, 0) scale(1);
+    }
+
+    100% {
+        transform: translate3d(0, 0, 0) scale(0.98);
+    }
+}
+
+@keyframes ferrysStickerFloat {
+    0% {
+        transform: translate3d(0, 0, 0) scale(0.98);
+    }
+    50% {
+        transform: translate3d(100px, -8px, 0) scale(1);
+    }
+    100% {
+        transform: translate3d(0, 0, 0) scale(0.98);
+    }
+}
+
+@media (max-width: 960px) {
+    .hero {
+        align-items: center;
+        justify-content: center;
+    }
+
+    .hero-visual {
+        width: min(94vw, 480px);
+    }
+
+    .hero-hologram {
+        top: clamp(3rem, 18vh, 9rem);
+
+        right: clamp(1.5rem, 7vw, 4.5rem);
+
+        width: min(24vw, 130px);
+    }
+}
+
+@media (max-width: 640px) {
+    .hero {
+        min-height: 100dvh;
+        padding: clamp(1.25rem, 8vw, 2.5rem);
+    }
+
+    .hero-hologram {
+        position: static;
+
+        margin: clamp(1.5rem, 6vw, 2.5rem) auto 0;
+
+        width: min(52vw, 160px);
+        display: flex;
+
+        justify-content: center;
+
+        aspect-ratio: auto;
+
+        transform: translateZ(0);
+    }
+
+    .hero-hologram .sticker-shell {
+        aspect-ratio: auto;
+    }
+}
+
+.sticker-shell,
+.sticker-canvas {
+    width: 260%;
+    height: 100%;
+}
+
+.crab-raid-layer {
+    position: absolute;
+    inset: 0;
+    z-index: 1;
+    pointer-events: none;
+    overflow: visible;
+}
+
+.vision-shroud {
+    position: absolute;
+    inset: 0;
+    width: 100%;
+    height: 100%;
+    z-index: 2;
+    pointer-events: none;
+    mix-blend-mode: normal;
+}
+
+.raid-sprite {
+    position: absolute;
+    top: 0;
+    left: 0;
+    transform-origin: center;
+    will-change: transform, filter, opacity;
+    image-rendering: optimizequality;
+    pointer-events: none;
+}
+.ferry-sprite {
+    filter: drop-shadow(0 6px 16px rgba(0, 0, 0, 0.95));
+    opacity: 0.95;
+    transition: filter 240ms ease, opacity 240ms ease;
+    z-index: 2;
+}
+
+.ferry-sprite[data-state="hunting"] {
+    filter: drop-shadow(0 0 20px rgba(120, 221, 255, 0.35))
+        drop-shadow(0 8px 22px rgba(0, 0, 0, 0.95));
+}
+
+.ferry-sprite[data-state="dragging"] {
+    filter: drop-shadow(0 0 28px rgba(255, 112, 73, 0.55))
+        drop-shadow(0 14px 28px rgba(0, 0, 0, 0.95));
+}
+
+.ferry-sprite[data-state="escaping"] {
+    opacity: 0.7;
+    filter: drop-shadow(0 0 30px rgba(108, 216, 255, 0.35));
+}
+
+.captured-bug-sprite {
+    filter: drop-shadow(0 0 16px rgba(255, 163, 0, 0.6))
+        drop-shadow(0 12px 26px rgba(0, 0, 0, 0.85));
+    opacity: 0.85;
+    animation: capturedBugPulse 420ms ease-in-out infinite;
+    z-index: 1;
+}
+
+@keyframes capturedBugPulse {
+    0% {
+        opacity: 0.85;
+        filter: drop-shadow(0 0 20px rgba(255, 190, 92, 0.7))
+            drop-shadow(0 12px 26px rgba(0, 0, 0, 0.85));
+    }
+    50% {
+        opacity: 0.55;
+        filter: drop-shadow(0 0 8px rgba(255, 136, 0, 0.4))
+            drop-shadow(0 10px 18px rgba(0, 0, 0, 0.7));
+    }
+    100% {
+        opacity: 0.85;
+        filter: drop-shadow(0 0 20px rgba(255, 190, 92, 0.7))
+            drop-shadow(0 12px 26px rgba(0, 0, 0, 0.85));
+    }
+}
+
+.ferrys-tilt-shell {
+    position: absolute;
+    top: clamp(1.25rem, 12vh, 5.5rem);
+    right: clamp(-1rem, 6vw, 2.5rem);
+    width: min(32vw, 180px);
+    aspect-ratio: 1;
+    pointer-events: auto;
+    z-index: 3;
+    perspective: 1200px;
+}
+
+.ferrys-tilt-card {
+    position: relative;
+    width: 100%;
+    height: 100%;
+    padding: 0;
+    background: none;
+    border: none;
+    transform-style: preserve-3d;
+    transition: transform 160ms ease;
+    --tilt-x: 0deg;
+    --tilt-y: 0deg;
+    --glint-x: 50%;
+    --glint-y: 50%;
+    transform: rotateX(var(--tilt-x)) rotateY(var(--tilt-y));
+}
+
+.ferrys-tilt-layer {
+    position: absolute;
+    inset: 0;
+    display: block;
+    width: 100%;
+    height: 100%;
+    object-fit: contain;
+    pointer-events: none;
+    transform: translateZ(var(--layer-depth, 0px));
+    filter: drop-shadow(0 12px 28px rgba(0, 0, 0, 0.8));
+}
+
+.ferrys-tilt-layer-base {
+    z-index: 1;
+}
+
+.ferrys-tilt-layer-normal {
+    z-index: 2;
+    mix-blend-mode: lighten;
+    opacity: 0.4;
+}
+
+.ferrys-tilt-layer-depth {
+    z-index: 3;
+    mix-blend-mode: screen;
+    opacity: 0.35;
+}
+
+.ferrys-tilt-layer-ao {
+    z-index: 4;
+    mix-blend-mode: multiply;
+    opacity: 0.55;
+}
+
+.ferrys-tilt-layer-alpha {
+    z-index: 5;
+    mix-blend-mode: lighten;
+    opacity: 0.65;
+}
+
+.ferrys-tilt-glint {
+    position: absolute;
+    width: 120px;
+    height: 120px;
+    border-radius: 50%;
+    pointer-events: none;
+    mix-blend-mode: screen;
+    background: radial-gradient(circle, rgba(255, 255, 255, 0.5) 0%, rgba(255, 255, 255, 0) 70%);
+    filter: blur(12px);
+    transform: translate(calc(var(--glint-x) - 60px), calc(var(--glint-y) - 60px));
+    opacity: 0.6;
+    z-index: 6;
+}
+
+@media (max-width: 960px) {
+    .ferrys-tilt-shell {
+        top: clamp(-0.5rem, 8vh, 2rem);
+        right: clamp(-0.5rem, 8vw, 2rem);
+        width: min(38vw, 180px);
+    }
+}
+
+@media (max-width: 640px) {
+    .ferrys-tilt-shell {
+        position: absolute;
+        top: auto;
+        bottom: -1rem;
+        right: 0;
+        width: min(52vw, 160px);
+    }
+}
