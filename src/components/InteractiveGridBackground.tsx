@@ -10,6 +10,11 @@ const BRUSH_RADIUS_MIN = 20;
 const BRUSH_RADIUS_MAX = 260;
 const BRUSH_SCROLL_SENSITIVITY = 0.25; // ajuste por pixel de scroll
 const REVEAL_FADE_PER_SECOND = 0.35;   // taxa de desbotar do rastro (0..1 por segundo)
+const BRUSH_STAMP_SPACING_FACTOR = 0.35; // menor = mais densidade de carimbo ao arrastar
+const SNAKE_STEP_MS = 140;             // velocidade da cobra
+const SNAKE_SIZE = CELL_SPACING * 1.3; // escala das peças da cobra
+const SNAKE_TURN_SIZE = CELL_SPACING * 1.2; // curva fica um pouco menor entre células
+const APPLE_SIZE = CELL_SPACING * 1.1;
 
 const MAX_SPACESHIPS = 6;              // máximo de naves simultâneas
 const MIN_LIFE_DENSITY = 0.1;
@@ -53,6 +58,9 @@ interface Particle {
   intensity: number;
 }
 
+type Direction = 'up' | 'down' | 'left' | 'right';
+type Point = { row: number; col: number };
+
 // helper para desenhar quadrado arredondado
 function drawRoundedRect(
   ctx: CanvasRenderingContext2D,
@@ -76,7 +84,7 @@ function drawRoundedRect(
   ctx.closePath();
 }
 
-const InteractiveGridBackground: React.FC = () => {
+const InteractiveGridBackground: React.FC<{ isDarkTheme?: boolean }> = ({ isDarkTheme = true }) => {
   const canvasRef = useRef<HTMLCanvasElement | null>(null);
   const animationRef = useRef<number | null>(null);
   const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
@@ -92,6 +100,31 @@ const InteractiveGridBackground: React.FC = () => {
   const hoverShipRef = useRef<SpaceshipState | null>(null);
   const shipIdCounterRef = useRef(1);
   const brushRadiusRef = useRef(BRUSH_RADIUS_DEFAULT);
+  const brushMapDataRef = useRef<{ data: Uint8ClampedArray; width: number; height: number } | null>(null);
+  const lastBrushPosRef = useRef<{ x: number; y: number } | null>(null);
+
+  // Cobra & maçãs
+  const snakeSegmentsRef = useRef<Point[]>([]);
+  const snakeDirRef = useRef<Direction>('right');
+  const snakeNextDirRef = useRef<Direction>('right');
+  const snakeMoveAccumulatorRef = useRef(0);
+  const snakeGrowthRef = useRef(0);
+  const applesRef = useRef<{ row: number; col: number; id: string }[]>([]);
+  const appleTargetCountRef = useRef(1);
+  const appleIdCounterRef = useRef(1);
+  const snakeImgRef = useRef<{
+    head: HTMLImageElement | null;
+    body: HTMLImageElement | null;
+    turn: HTMLImageElement | null;
+    tail: HTMLImageElement | null;
+    apple: HTMLImageElement | null;
+  }>({
+    head: null,
+    body: null,
+    turn: null,
+    tail: null,
+    apple: null,
+  });
 
   // Naves & spawn
   const spaceshipsRef = useRef<SpaceshipState[]>([]);
@@ -114,21 +147,42 @@ const InteractiveGridBackground: React.FC = () => {
     shipImg.src = '/pace Invaders Transparent Background.png';
     shipImgRef.current = shipImg;
 
-    const emitBrushStroke = (x: number, y: number, strength: number) => {
+    const snakeHeadImg = new Image();
+    snakeHeadImg.src = '/snake_game/cabeca_da_cobra_amarela.png';
+    const snakeBodyImg = new Image();
+    snakeBodyImg.src = '/snake_game/tronco_da_cobra_amarela.png';
+    const snakeTurnImg = new Image();
+    snakeTurnImg.src = '/snake_game/dorco_da_cobra_amarela.png';
+    const snakeTailImg = new Image();
+    snakeTailImg.src = '/snake_game/cauda_da_cobra_amarela.png';
+    const appleImg = new Image();
+    appleImg.src = '/snake_game/red_apple.png';
+    snakeImgRef.current = {
+      head: snakeHeadImg,
+      body: snakeBodyImg,
+      turn: snakeTurnImg,
+      tail: snakeTailImg,
+      apple: appleImg,
+    };
+
+    const emitBrushStroke = (x: number, y: number, strength: number, customRadius?: number) => {
       window.dispatchEvent(
         new CustomEvent('grid:brush-stroke', {
-          detail: { x, y, strength, radius: brushRadiusRef.current },
+          detail: { x, y, strength, radius: customRadius ?? brushRadiusRef.current },
         })
       );
     };
 
-    const applyBrush = (x: number, y: number) => {
+    const applyBrush = (x: number, y: number, customRadius?: number) => {
       const { rows, cols } = dimsRef.current;
       const grid = gridRef.current;
       if (!rows || !cols || grid.length === 0) return;
 
-      const radius = brushRadiusRef.current;
+      const radius = customRadius ?? brushRadiusRef.current;
       const radiusSq = radius * radius;
+      const diameter = radius * 2;
+      const mapData = brushMapDataRef.current;
+      const hasMap = Boolean(mapData && mapData.width > 0 && mapData.height > 0);
 
       const centerCol = Math.floor(x / CELL_SPACING);
       const centerRow = Math.floor(y / CELL_SPACING);
@@ -145,18 +199,29 @@ const InteractiveGridBackground: React.FC = () => {
           const dx = cell.x - x;
           const dy = cell.y - y;
           const distSq = dx * dx + dy * dy;
-          if (distSq > radiusSq) continue;
 
-          const dist = Math.sqrt(distSq);
-          const strength = 1 - dist / radius; // 1 no centro, 0 na borda
-          if (strength <= 0) continue;
+          if (hasMap && mapData) {
+            const relX = (dx + radius) / diameter; // 0..1 dentro do carimbo
+            const relY = (dy + radius) / diameter;
+            if (relX < 0 || relX > 1 || relY < 0 || relY > 1) continue;
 
-          // acumula revelação proporcional à proximidade do cursor
-          cell.reveal = Math.min(1, cell.reveal + strength * 0.9);
+            const px = Math.floor(relX * mapData.width);
+            const py = Math.floor(relY * mapData.height);
+            const idx = (py * mapData.width + px) * 4;
+            const alpha = mapData.data[idx + 3] / 255; // parte preta/opaqua revela
+            if (alpha <= 0.02) continue;
+            cell.reveal = Math.min(1, cell.reveal + alpha * 0.95);
+          } else {
+            if (distSq > radiusSq) continue;
+            const dist = Math.sqrt(distSq);
+            const strength = 1 - dist / radius; // 1 no centro, 0 na borda
+            if (strength <= 0) continue;
+            cell.reveal = Math.min(1, cell.reveal + strength * 0.9);
+          }
         }
       }
 
-      emitBrushStroke(x, y, 1);
+      emitBrushStroke(x, y, 1, customRadius);
     };
 
     const findShipUnderPointer = (pointerX: number, pointerY: number): SpaceshipState | null => {
@@ -173,17 +238,200 @@ const InteractiveGridBackground: React.FC = () => {
       return null;
     };
 
+    const dirVec: Record<Direction, { dx: number; dy: number }> = {
+      up: { dx: 0, dy: -1 },
+      down: { dx: 0, dy: 1 },
+      left: { dx: -1, dy: 0 },
+      right: { dx: 1, dy: 0 },
+    };
+
+    const dirAngle: Record<Direction, number> = {
+      right: 0,
+      down: Math.PI / 2,
+      left: Math.PI,
+      up: -Math.PI / 2,
+    };
+
+    const oppositeDir: Record<Direction, Direction> = {
+      up: 'down',
+      down: 'up',
+      left: 'right',
+      right: 'left',
+    };
+
+    const clampWrap = (value: number, max: number) => {
+      if (max <= 0) return 0;
+      if (value < 0) return max + value;
+      if (value >= max) return value - max;
+      return value;
+    };
+
+    const directionBetweenCells = (from: Point, to: Point): Direction | null => {
+      const { rows, cols } = dimsRef.current;
+      let dr = to.row - from.row;
+      let dc = to.col - from.col;
+
+      if (rows > 0) {
+        if (dr > rows / 2) dr -= rows;
+        else if (dr < -rows / 2) dr += rows;
+      }
+      if (cols > 0) {
+        if (dc > cols / 2) dc -= cols;
+        else if (dc < -cols / 2) dc += cols;
+      }
+
+      if (dr === -1 && dc === 0) return 'up';
+      if (dr === 1 && dc === 0) return 'down';
+      if (dr === 0 && dc === -1) return 'left';
+      if (dr === 0 && dc === 1) return 'right';
+      return null;
+    };
+
+    const cellCenter = (row: number, col: number) => ({
+      x: col * CELL_SPACING + CELL_SPACING / 2,
+      y: row * CELL_SPACING + CELL_SPACING / 2,
+    });
+
+    const isSnakeCell = (row: number, col: number) => {
+      return snakeSegmentsRef.current.some((segment) => segment.row === row && segment.col === col);
+    };
+
+    const spawnAppleAtRandom = () => {
+      const { rows, cols } = dimsRef.current;
+      if (!rows || !cols) return null;
+      let attempts = 0;
+      while (attempts < 200) {
+        attempts += 1;
+        const row = Math.floor(Math.random() * rows);
+        const col = Math.floor(Math.random() * cols);
+        if (isSnakeCell(row, col) || applesRef.current.some((a) => a.row === row && a.col === col)) {
+          continue;
+        }
+        const id = `apple-${appleIdCounterRef.current++}`;
+        return { row, col, id };
+      }
+      return null;
+    };
+
+    const ensureApples = () => {
+      while (applesRef.current.length < appleTargetCountRef.current) {
+        const apple = spawnAppleAtRandom();
+        if (!apple) break;
+        applesRef.current.push(apple);
+      }
+    };
+
+    const resetSnake = () => {
+      const { rows, cols } = dimsRef.current;
+      if (!rows || !cols) return;
+      const startRow = Math.floor(rows * 0.52);
+      const headCol = Math.max(6, Math.min(cols - 4, Math.floor(cols * 0.62)));
+      const segments: Point[] = [
+        { row: startRow, col: headCol },
+        { row: startRow, col: headCol - 1 },
+        { row: startRow, col: headCol - 2 },
+        { row: startRow, col: headCol - 3 },
+        { row: startRow, col: headCol - 4 },
+      ];
+      snakeSegmentsRef.current = segments;
+      snakeDirRef.current = 'right';
+      snakeNextDirRef.current = 'right';
+      snakeGrowthRef.current = 0;
+      applesRef.current = [];
+      appleTargetCountRef.current = 1;
+      ensureApples();
+    };
+
+    const stepSnake = () => {
+      const { rows, cols } = dimsRef.current;
+      if (!rows || !cols || snakeSegmentsRef.current.length === 0) return;
+
+      const currentDir = snakeDirRef.current;
+      const requested = snakeNextDirRef.current;
+      const finalDir = requested === oppositeDir[currentDir] ? currentDir : requested;
+      snakeDirRef.current = finalDir;
+
+      const vec = dirVec[finalDir];
+      const head = snakeSegmentsRef.current[0];
+      const nextRow = clampWrap(head.row + vec.dy, rows);
+      const nextCol = clampWrap(head.col + vec.dx, cols);
+      const newHead: Point = { row: nextRow, col: nextCol };
+
+      snakeSegmentsRef.current.unshift(newHead);
+
+      let ateApple = false;
+      const apples = applesRef.current;
+      const remainingApples = apples.filter((apple) => {
+        if (apple.row === newHead.row && apple.col === newHead.col) {
+          ateApple = true;
+          return false;
+        }
+        return true;
+      });
+      applesRef.current = remainingApples;
+
+      if (ateApple) {
+        snakeGrowthRef.current += 1;
+        appleTargetCountRef.current += 1;
+        ensureApples();
+      }
+
+      if (snakeGrowthRef.current > 0) {
+        snakeGrowthRef.current -= 1;
+      } else {
+        snakeSegmentsRef.current.pop();
+      }
+    };
+
     const handlePointerMove = (event: PointerEvent) => {
       const x = event.clientX + window.scrollX;
       const y = event.clientY + window.scrollY;
       mouseRef.current = { x, y, active: true };
-      applyBrush(x, y);
+      const lastPos = lastBrushPosRef.current;
+      const spacing = Math.max(8, brushRadiusRef.current * BRUSH_STAMP_SPACING_FACTOR);
+      if (lastPos) {
+        const dx = x - lastPos.x;
+        const dy = y - lastPos.y;
+        const dist = Math.hypot(dx, dy);
+        const steps = Math.max(1, Math.ceil(dist / spacing));
+        for (let i = 1; i <= steps; i++) {
+          const t = i / steps;
+          const px = lastPos.x + dx * t;
+          const py = lastPos.y + dy * t;
+          applyBrush(px, py);
+        }
+      } else {
+        applyBrush(x, y);
+      }
+      lastBrushPosRef.current = { x, y };
       hoverShipRef.current = findShipUnderPointer(x, y);
+    };
+
+    const handleRevealSpot = (event: Event) => {
+      const custom = event as CustomEvent<{ x?: number; y?: number; radius?: number }>;
+      const { x, y, radius } = custom.detail ?? {};
+      if (typeof x !== 'number' || typeof y !== 'number') return;
+      applyBrush(x, y, radius);
     };
 
     const handlePointerLeave = () => {
       mouseRef.current = { ...mouseRef.current, active: false };
       hoverShipRef.current = null;
+      lastBrushPosRef.current = null;
+    };
+
+    const handleKeyDown = (event: KeyboardEvent) => {
+      const key = event.key;
+      let next: Direction | null = null;
+      if (key === 'PageUp') next = 'up';
+      else if (key === 'PageDown') next = 'down';
+      else if (key === 'Home') next = 'left';
+      else if (key === 'End') next = 'right';
+      if (!next) return;
+      event.preventDefault();
+      const current = snakeDirRef.current;
+      if (next === oppositeDir[current]) return;
+      snakeNextDirRef.current = next;
     };
 
     const handleWheel = (event: WheelEvent) => {
@@ -201,21 +449,8 @@ const InteractiveGridBackground: React.FC = () => {
     };
 
     const setSize = () => {
-      const doc = document.documentElement;
-      const body = document.body;
-
-      const width = Math.max(
-        window.innerWidth,
-        doc.scrollWidth,
-        doc.clientWidth,
-        body.scrollWidth
-      );
-      const height = Math.max(
-        window.innerHeight,
-        doc.scrollHeight,
-        doc.clientHeight,
-        body.clientHeight ?? doc.clientHeight
-      );
+      const width = window.innerWidth;
+      const height = window.innerHeight;
 
       const ratio = window.devicePixelRatio || 1;
 
@@ -246,6 +481,8 @@ const InteractiveGridBackground: React.FC = () => {
       spaceshipsRef.current = [];
       spaceshipSpawnTimerRef.current = 0;
       spaceshipNextSpawnRef.current = 2500 + Math.random() * 4000;
+
+      resetSnake();
 
       // Semear células vivas de forma randômica
       seedRandomLifeField();
@@ -462,7 +699,8 @@ const InteractiveGridBackground: React.FC = () => {
 
       ctx.save();
       ctx.globalAlpha = 0.35;
-      ctx.strokeStyle = 'rgba(10, 13, 25, 0.9)';
+      const gridColor = isDarkTheme ? 'rgba(10, 13, 25, 0.9)' : 'rgba(180, 180, 180, 0.7)';
+      ctx.strokeStyle = gridColor;
       ctx.lineWidth = 1;
 
       // linhas verticais
@@ -516,14 +754,21 @@ const InteractiveGridBackground: React.FC = () => {
 
           // glow suave
           ctx.globalAlpha = alpha;
-          ctx.shadowColor = 'rgba(60, 214, 63, 0.75)';
+          const shadowColor = isDarkTheme ? 'rgba(60, 214, 63, 0.75)' : 'rgba(100, 150, 80, 0.6)';
+          ctx.shadowColor = shadowColor;
           ctx.shadowBlur = 10 + 8 * cell.reveal;
 
           // gradiente interno suave (topo mais claro)
           const grad = ctx.createLinearGradient(x, y, x, y + size);
-          grad.addColorStop(0, '#b8ffbf');
-          grad.addColorStop(0.4, '#3cd63f');
-          grad.addColorStop(1, '#249626');
+          if (isDarkTheme) {
+            grad.addColorStop(0, '#b8ffbf');
+            grad.addColorStop(0.4, '#3cd63f');
+            grad.addColorStop(1, '#249626');
+          } else {
+            grad.addColorStop(0, '#90ee90');
+            grad.addColorStop(0.4, '#32a832');
+            grad.addColorStop(1, '#228822');
+          }
 
           ctx.fillStyle = grad;
 
@@ -536,6 +781,78 @@ const InteractiveGridBackground: React.FC = () => {
 
       // fundo/grade permanece visível por cima do véu
       drawGridLines(ctx);
+
+      const drawSprite = (
+        img: HTMLImageElement | null | undefined,
+        x: number,
+        y: number,
+        size: number,
+        angleRad = 0,
+        flipX = false
+      ) => {
+        if (!img || !img.complete) return;
+        ctx.save();
+        ctx.translate(x, y);
+        ctx.rotate(angleRad);
+        if (flipX) ctx.scale(-1, 1);
+        ctx.drawImage(img, -size / 2, -size / 2, size, size);
+        ctx.restore();
+      };
+
+      // Maçãs
+      const appleImg = snakeImgRef.current.apple;
+      const apples = applesRef.current;
+      if (appleImg && apples.length) {
+        for (const apple of apples) {
+          const { x, y } = cellCenter(apple.row, apple.col);
+          drawSprite(appleImg, x, y, APPLE_SIZE);
+        }
+      }
+
+      // Cobra
+      const snakeSegments = snakeSegmentsRef.current;
+      const headImg = snakeImgRef.current.head;
+      const bodyImg = snakeImgRef.current.body;
+      const turnImg = snakeImgRef.current.turn;
+      const tailImg = snakeImgRef.current.tail;
+
+      if (snakeSegments.length >= 2) {
+        for (let i = 0; i < snakeSegments.length; i++) {
+          const segment = snakeSegments[i];
+          const { x, y } = cellCenter(segment.row, segment.col);
+
+          if (i === 0) {
+            const angle = dirAngle[snakeDirRef.current];
+            drawSprite(headImg, x, y, SNAKE_SIZE, angle);
+            continue;
+          }
+
+          const prev = snakeSegments[i - 1];
+          const next = snakeSegments[i + 1];
+          const dirIn = directionBetweenCells(prev, segment) ?? snakeDirRef.current;
+          const dirOut = next ? directionBetweenCells(segment, next) ?? dirIn : dirIn;
+
+          if (i === snakeSegments.length - 1) {
+            const prev = snakeSegments[i - 1];
+            const tailDir = directionBetweenCells(segment, prev) ?? dirIn;
+            const angle = dirAngle[tailDir];
+            drawSprite(tailImg, x, y, SNAKE_SIZE * 0.95, angle);
+            continue;
+          }
+
+          if (dirIn === dirOut) {
+            const angle = dirOut === 'up' || dirOut === 'down' ? Math.PI / 2 : 0;
+            drawSprite(bodyImg, x, y, SNAKE_SIZE, angle);
+          } else {
+            const fromVec = dirVec[dirIn];
+            const toVec = dirVec[dirOut];
+            const cross = fromVec.dx * toVec.dy - fromVec.dy * toVec.dx;
+            const clockwise = cross > 0;
+            const angle = dirAngle[dirIn] + Math.PI / 2;
+            drawSprite(turnImg, x, y, SNAKE_TURN_SIZE, angle, !clockwise);
+          }
+        }
+      }
 
       // --- Naves + tiros (várias espalhadas com rotação) ---
       const ships = spaceshipsRef.current;
@@ -710,11 +1027,20 @@ const InteractiveGridBackground: React.FC = () => {
       lifeAccumulatorRef.current += delta;
       drawAccumulatorRef.current += delta;
       spaceshipSpawnTimerRef.current += delta;
+      snakeMoveAccumulatorRef.current += delta;
 
       // Game of Life step
       if (lifeAccumulatorRef.current >= LIFE_INTERVAL_MS) {
         runLifeStep();
         lifeAccumulatorRef.current = 0;
+      }
+
+      if (snakeMoveAccumulatorRef.current >= SNAKE_STEP_MS) {
+        const steps = Math.max(1, Math.floor(snakeMoveAccumulatorRef.current / SNAKE_STEP_MS));
+        for (let i = 0; i < steps; i++) {
+          stepSnake();
+        }
+        snakeMoveAccumulatorRef.current -= steps * SNAKE_STEP_MS;
       }
 
       // Fading do rastro do pincel (reveal)
@@ -843,6 +1169,18 @@ const InteractiveGridBackground: React.FC = () => {
 
     // Inicializa
     setSize();
+    const brushImg = new Image();
+    brushImg.src = '/drag_brush_map_no_bg.png';
+    brushImg.onload = () => {
+      const offscreen = document.createElement('canvas');
+      offscreen.width = brushImg.width;
+      offscreen.height = brushImg.height;
+      const offCtx = offscreen.getContext('2d');
+      if (!offCtx) return;
+      offCtx.drawImage(brushImg, 0, 0);
+      const imgData = offCtx.getImageData(0, 0, brushImg.width, brushImg.height);
+      brushMapDataRef.current = { data: imgData.data, width: brushImg.width, height: brushImg.height };
+    };
     animationRef.current = requestAnimationFrame(animate);
 
     window.addEventListener('pointermove', handlePointerMove);
@@ -850,6 +1188,8 @@ const InteractiveGridBackground: React.FC = () => {
     window.addEventListener('resize', setSize);
     window.addEventListener('grid:removeShip', handleRemoveShip as EventListener);
     window.addEventListener('wheel', handleWheel, { passive: false });
+    window.addEventListener('grid:reveal-spot', handleRevealSpot as EventListener);
+    window.addEventListener('keydown', handleKeyDown);
 
     return () => {
       if (animationRef.current) {
@@ -860,8 +1200,10 @@ const InteractiveGridBackground: React.FC = () => {
       window.removeEventListener('resize', setSize);
       window.removeEventListener('grid:removeShip', handleRemoveShip as EventListener);
       window.removeEventListener('wheel', handleWheel);
+      window.removeEventListener('grid:reveal-spot', handleRevealSpot as EventListener);
+      window.removeEventListener('keydown', handleKeyDown);
     };
-  }, []);
+  }, [isDarkTheme]);
 
   return (
     <div className="app-grid" aria-hidden="true">

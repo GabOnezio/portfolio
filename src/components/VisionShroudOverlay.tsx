@@ -13,13 +13,22 @@ interface Stroke {
     maxLife: number;
 }
 
-const VisionShroudOverlay = () => {
+interface VisionShroudOverlayProps {
+    isDarkTheme?: boolean;
+}
+
+const VisionShroudOverlay = ({ isDarkTheme = true }: VisionShroudOverlayProps) => {
     const canvasRef = useRef<HTMLCanvasElement | null>(null);
     const ctxRef = useRef<CanvasRenderingContext2D | null>(null);
     const strokesRef = useRef<Stroke[]>([]);
     const rafRef = useRef<number | null>(null);
     const lastTimeRef = useRef<number | null>(null);
     const dimsRef = useRef({ width: 0, height: 0 });
+    const themeRef = useRef<boolean>(isDarkTheme);
+
+    useEffect(() => {
+        themeRef.current = isDarkTheme;
+    }, [isDarkTheme]);
 
     useEffect(() => {
         const canvas = canvasRef.current;
@@ -102,7 +111,10 @@ const VisionShroudOverlay = () => {
 
             ctxCurrent.globalCompositeOperation = "source-over";
             ctxCurrent.clearRect(0, 0, width, height);
-            ctxCurrent.fillStyle = "rgba(2, 4, 12, 0.92)";
+            const shroudColor = themeRef.current
+                ? "rgba(2, 4, 12, 0.92)"
+                : "rgba(255, 255, 255, 0.92)";
+            ctxCurrent.fillStyle = shroudColor;
             ctxCurrent.fillRect(0, 0, width, height);
 
             ctxCurrent.globalCompositeOperation = "destination-out";
