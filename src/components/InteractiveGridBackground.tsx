@@ -13,8 +13,14 @@ const REVEAL_FADE_PER_SECOND = 0.35;   // taxa de desbotar do rastro (0..1 por s
 const BRUSH_STAMP_SPACING_FACTOR = 0.35; // menor = mais densidade de carimbo ao arrastar
 const SNAKE_STEP_MS = 140;             // velocidade da cobra
 const SNAKE_SIZE = CELL_SPACING * 1.3; // escala das peças da cobra
-const SNAKE_TURN_SIZE = CELL_SPACING * 1.2; // curva fica um pouco menor entre células
+const SNAKE_BODY_SIZE = SNAKE_SIZE;    // manter comprimento cheio do tile
+const SNAKE_TAIL_SIZE = SNAKE_SIZE * 0.69; // cauda um pouco menor para encaixar no tronco
+const SNAKE_BODY_THICKNESS = 0.65;     // afina só a espessura (eixo perpendicular)
+const SNAKE_TAIL_THICKNESS = 0.79;
+const SNAKE_TURN_SIZE = SNAKE_SIZE * 0.80; // curva um pouco menor para encaixar
+const SNAKE_TURN_THICKNESS = 0.68;
 const APPLE_SIZE = CELL_SPACING * 1.1;
+const TAIL_ROTATION_OFFSET = -Math.PI / 2; // usa offset inverso para alinhar a cauda na direção oposta
 
 const MAX_SPACESHIPS = 6;              // máximo de naves simultâneas
 const MIN_LIFE_DENSITY = 0.1;
@@ -423,10 +429,10 @@ const InteractiveGridBackground: React.FC<{ isDarkTheme?: boolean }> = ({ isDark
     const handleKeyDown = (event: KeyboardEvent) => {
       const key = event.key;
       let next: Direction | null = null;
-      if (key === 'PageUp') next = 'up';
-      else if (key === 'PageDown') next = 'down';
-      else if (key === 'Home') next = 'left';
-      else if (key === 'End') next = 'right';
+      if (key === 'PageUp' || key === 'ArrowUp') next = 'up';
+      else if (key === 'PageDown' || key === 'ArrowDown') next = 'down';
+      else if (key === 'Home' || key === 'ArrowLeft') next = 'left';
+      else if (key === 'End' || key === 'ArrowRight') next = 'right';
       if (!next) return;
       event.preventDefault();
       const current = snakeDirRef.current;
@@ -788,13 +794,18 @@ const InteractiveGridBackground: React.FC<{ isDarkTheme?: boolean }> = ({ isDark
         y: number,
         size: number,
         angleRad = 0,
-        flipX = false
+        flipX = false,
+        scaleX = 1,
+        scaleY = 1,
+        flipY = false
       ) => {
         if (!img || !img.complete) return;
         ctx.save();
         ctx.translate(x, y);
         ctx.rotate(angleRad);
-        if (flipX) ctx.scale(-1, 1);
+        const sx = flipX ? -scaleX : scaleX;
+        const sy = flipY ? -scaleY : scaleY;
+        ctx.scale(sx, sy);
         ctx.drawImage(img, -size / 2, -size / 2, size, size);
         ctx.restore();
       };
@@ -835,21 +846,76 @@ const InteractiveGridBackground: React.FC<{ isDarkTheme?: boolean }> = ({ isDark
           if (i === snakeSegments.length - 1) {
             const prev = snakeSegments[i - 1];
             const tailDir = directionBetweenCells(segment, prev) ?? dirIn;
-            const angle = dirAngle[tailDir];
-            drawSprite(tailImg, x, y, SNAKE_SIZE * 0.95, angle);
+            const angle = dirAngle[tailDir] + TAIL_ROTATION_OFFSET;
+            drawSprite(tailImg, x, y, SNAKE_TAIL_SIZE, angle, false, 1, SNAKE_TAIL_THICKNESS);
             continue;
           }
 
           if (dirIn === dirOut) {
             const angle = dirOut === 'up' || dirOut === 'down' ? Math.PI / 2 : 0;
-            drawSprite(bodyImg, x, y, SNAKE_SIZE, angle);
+            drawSprite(bodyImg, x, y, SNAKE_BODY_SIZE, angle, false, 1, SNAKE_BODY_THICKNESS);
           } else {
-            const fromVec = dirVec[dirIn];
-            const toVec = dirVec[dirOut];
-            const cross = fromVec.dx * toVec.dy - fromVec.dy * toVec.dx;
-            const clockwise = cross > 0;
-            const angle = dirAngle[dirIn] + Math.PI / 2;
-            drawSprite(turnImg, x, y, SNAKE_TURN_SIZE, angle, !clockwise);
+            // === segmento de CURVA (dorço) ===
+            // Convenção: sprite sem rotação = cauda vem da ESQUERDA e sai para CIMA (left -> up)
+            const turnKey = `${dirIn}-${dirOut}`;
+
+            let angle = 0;
+            let flipX = false;
+            let flipY = false;
+
+            switch (turnKey) {
+              // cabeça saindo para CIMA
+              case 'left-up':       // base
+                angle = 0;
+                break;
+              case 'right-up':      // espelha horizontal
+                angle = 0;
+                flipX = true;
+                break;
+
+              // cabeça saindo para DIREITA
+              case 'down-right':
+                angle = Math.PI / 2;
+                break;
+              case 'up-right':      // espelha vertical
+                angle = Math.PI / 2;
+                flipY = true;
+                break;
+
+              // cabeça saindo para BAIXO
+              case 'right-down':
+                angle = Math.PI;
+                break;
+              case 'left-down':     // espelha horizontal
+                angle = Math.PI;
+                flipX = true;
+                break;
+
+              // cabeça saindo para ESQUERDA
+              case 'up-left':
+                angle = 3 * Math.PI / 2;
+                break;
+              case 'down-left':     // espelha vertical
+                angle = 3 * Math.PI / 2;
+                flipY = true;
+                break;
+
+              default:
+                angle = dirOut === 'up' || dirOut === 'down' ? Math.PI / 2 : 0;
+                break;
+            }
+
+            drawSprite(
+              turnImg,
+              x,
+              y,
+              SNAKE_TURN_SIZE,
+              angle,
+              flipX,
+              1,
+              SNAKE_TURN_THICKNESS,
+              flipY
+            );
           }
         }
       }
